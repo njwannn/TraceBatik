@@ -1,9 +1,9 @@
 {
   "_format": "hh-sol-cache-2",
   "files": {
-    "D:\\ProjekPraktikum\\TraceBatik\\contracts\\BatikRegistry.sol": {
-      "lastModificationDate": 1793627040328,
-      "contentHash": "f11b51c6c013cb2bef727319bd233cdb",
+    "D:\\Praktikum_BlockChain\\TraceBatik\\contracts\\BatikRegistry.sol": {
+      "lastModificationDate": 1794452951687,
+      "contentHash": "67e80861b567fe9de425b36f86c71036",
       "sourceName": "contracts/BatikRegistry.sol",
       "solcConfig": {
         "version": "0.8.20",

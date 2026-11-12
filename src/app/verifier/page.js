@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import confetti from "canvas-confetti";
+import { ethers } from "ethers";
 import {
   getSignerContract,
   getReadOnlyContract,
@@ -11,6 +12,10 @@ import {
   HARDHAT_CHAIN_ID,
   switchToHardhatNetwork,
   HARDHAT_TEST_ACCOUNTS,
+  isContractDeployed,
+  parseWeb3Error,
+  CONTRACT_ADDRESS,
+  CONTRACT_ABI,
 } from "../../lib/web3";
 import {
   ShieldCheck,
@@ -223,15 +228,32 @@ export default function VerifierPage() {
       return;
     }
 
+    // Periksa status smart contract
+    const deployed = await isContractDeployed();
+    if (!deployed) {
+      setTxError(
+        "Smart Contract belum aktif di node Hardhat! Silakan jalankan 'npm run deploy:local' di terminal kedua Anda."
+      );
+      return;
+    }
+
     setIsVerifying(true);
 
     try {
-      const contract = await getSignerContract();
+      const browserProvider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await browserProvider.getSigner();
+      const signerAddress = await signer.getAddress();
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+
       const productId = Number(selectedProduct.productId);
+
+      // Ambil pending nonce dari node Hardhat langsung
+      const currentNonce = await browserProvider.getTransactionCount(signerAddress, "pending");
 
       const tx = await contract.verifyAndSignProduct(
         productId,
-        verificationNotes.trim()
+        verificationNotes.trim(),
+        { nonce: currentNonce }
       );
 
       const receipt = await tx.wait();
@@ -257,13 +279,8 @@ export default function VerifierPage() {
       }, 3000);
     } catch (err) {
       console.error("Gagal verifikasi on-chain:", err);
-      let msg = err.message || "Gagal menandatangani transaksi di blockchain.";
-      if (err.code === "ACTION_REJECTED" || err.message.includes("user rejected")) {
-        msg = "Transaksi dibatalkan di MetaMask oleh verifikator.";
-      } else if (err.message.includes("Akses ditolak")) {
-        msg = "Akses ditolak: Akun wallet Anda belum terdaftar sebagai verifikator berwenang.";
-      }
-      setTxError(msg);
+      const parsed = parseWeb3Error(err);
+      setTxError(parsed.solution ? `${parsed.message} ${parsed.solution}` : parsed.message);
     } finally {
       setIsVerifying(false);
     }

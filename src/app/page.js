@@ -84,7 +84,7 @@ function HomeContent() {
       console.error("Gagal membaca produk dari blockchain:", err);
       if (showError) {
         setErrorMsg(
-          `Produk #${id} tidak ditemukan atau node Hardhat belum aktif (Jalankan 'npx hardhat node').`
+          `Produk #${id} belum ditemukan di blockchain. Pastikan node Hardhat aktif ('npm run node') dan kontrak sudah di-deploy ('npm run deploy:local').`
         );
       }
       setProductData(null);

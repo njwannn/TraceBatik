@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { ethers } from "ethers";
 import {
   getSignerContract,
   connectWallet,
@@ -10,6 +11,10 @@ import {
   HARDHAT_CHAIN_ID,
   switchToHardhatNetwork,
   getReadOnlyContract,
+  isContractDeployed,
+  parseWeb3Error,
+  CONTRACT_ADDRESS,
+  CONTRACT_ABI,
 } from "../../lib/web3";
 import {
   Sparkles,
@@ -19,6 +24,7 @@ import {
   ExternalLink,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   RefreshCw,
   Wallet,
   Tag,
@@ -28,6 +34,9 @@ import {
   Printer,
   Copy,
   Check,
+  X,
+  Info,
+  Globe,
 } from "lucide-react";
 
 export default function ArtisanPage() {
@@ -39,8 +48,12 @@ export default function ArtisanPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [myProducts, setMyProducts] = useState([]);
+  const [allRegisteredProducts, setAllRegisteredProducts] = useState([]);
+  const [activeTab, setActiveTab] = useState("my"); // "my" | "all"
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [isContractActive, setIsContractActive] = useState(true);
+  const [nonceTroubleshoot, setNonceTroubleshoot] = useState(null);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -56,6 +69,12 @@ export default function ArtisanPage() {
 
   // Monitor Wallet Connection
   useEffect(() => {
+    async function checkContract() {
+      const deployed = await isContractDeployed();
+      setIsContractActive(deployed);
+    }
+    checkContract();
+
     async function initWallet() {
       if (typeof window !== "undefined" && window.ethereum) {
         try {
@@ -65,6 +84,8 @@ export default function ArtisanPage() {
             const currentChain = await window.ethereum.request({ method: "eth_chainId" });
             setChainId(parseInt(currentChain, 16));
             fetchArtisanProducts(accounts[0]);
+          } else {
+            fetchArtisanProducts("");
           }
 
           window.ethereum.on("accountsChanged", (accs) => {
@@ -74,24 +95,48 @@ export default function ArtisanPage() {
             } else {
               setAccount("");
               setMyProducts([]);
+              fetchArtisanProducts("");
             }
+          });
+
+          window.ethereum.on("chainChanged", () => {
+            window.location.reload();
           });
         } catch (e) {
           console.warn("Wallet init error:", e);
         }
+      } else {
+        fetchArtisanProducts("");
       }
     }
     initWallet();
   }, []);
 
-  // Ambil daftar karya yang didaftarkan oleh wallet pengrajin ini
+  // Ambil daftar karya yang didaftarkan oleh wallet pengrajin ini & seluruh produk
   const fetchArtisanProducts = async (artisanAddr) => {
-    if (!artisanAddr) return;
     setIsLoadingProducts(true);
     try {
+      const deployed = await isContractDeployed();
+      setIsContractActive(deployed);
+      if (!deployed) {
+        setMyProducts([]);
+        setAllRegisteredProducts([]);
+        return;
+      }
+
       const contract = getReadOnlyContract();
-      const items = await contract.getProductsByArtisan(artisanAddr);
-      setMyProducts([...items].reverse());
+      const allItems = await contract.getAllProducts();
+      const reversedAll = [...allItems].reverse();
+      setAllRegisteredProducts(reversedAll);
+
+      if (artisanAddr) {
+        const userItems = allItems.filter(
+          (p) => p.artisanAddress && p.artisanAddress.toLowerCase() === artisanAddr.toLowerCase()
+        );
+        setMyProducts([...userItems].reverse());
+      } else {
+        setMyProducts([]);
+      }
     } catch (e) {
       console.warn("Gagal mengambil produk pengrajin:", e);
     } finally {
@@ -147,6 +192,17 @@ export default function ArtisanPage() {
     setSuccessMsg("");
     setTxHash("");
     setNewlyRegisteredProduct(null);
+    setNonceTroubleshoot(null);
+
+    // Cek ketersediaan smart contract di node
+    const deployed = await isContractDeployed();
+    setIsContractActive(deployed);
+    if (!deployed) {
+      setErrorMsg(
+        "Smart Contract belum ter-deploy di node Hardhat! Jalankan 'npm run deploy:local' di terminal kedua Anda, lalu segarkan halaman ini."
+      );
+      return;
+    }
 
     if (!account) {
       try {
@@ -181,7 +237,15 @@ export default function ArtisanPage() {
     setIsSubmitting(true);
 
     try {
-      const contract = await getSignerContract();
+      const browserProvider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await browserProvider.getSigner();
+      const signerAddress = await signer.getAddress();
+      setAccount(signerAddress);
+
+      const contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+
+      // Ambil pending nonce dari node Hardhat langsung untuk mencegah "Nonce too high"
+      const currentNonce = await browserProvider.getTransactionCount(signerAddress, "pending");
 
       const tx = await contract.registerProduct(
         formData.motifName.trim(),
@@ -189,7 +253,8 @@ export default function ArtisanPage() {
         formData.region.trim(),
         formData.craftType,
         formData.material.trim(),
-        formData.localKnowledgeDetails.trim()
+        formData.localKnowledgeDetails.trim(),
+        { nonce: currentNonce }
       );
 
       setTxHash(tx.hash);
@@ -197,15 +262,17 @@ export default function ArtisanPage() {
 
       // Cari event ProductRegistered di log receipt
       let createdId = null;
-      for (const log of receipt.logs) {
-        try {
-          const parsedLog = contract.interface.parseLog(log);
-          if (parsedLog && parsedLog.name === "ProductRegistered") {
-            createdId = Number(parsedLog.args.productId);
-            break;
+      if (receipt && receipt.logs) {
+        for (const log of receipt.logs) {
+          try {
+            const parsedLog = contract.interface.parseLog(log);
+            if (parsedLog && parsedLog.name === "ProductRegistered") {
+              createdId = Number(parsedLog.args.productId);
+              break;
+            }
+          } catch {
+            // Log bukan dari event ini
           }
-        } catch {
-          // Log bukan dari kontrak ini
         }
       }
 
@@ -229,8 +296,8 @@ export default function ArtisanPage() {
       setNewlyRegisteredProduct(registeredData);
       setSuccessMsg(`Batik berhasil didaftarkan ke blockchain dengan Product ID: #${createdId}!`);
 
-      // Refresh riwayat karya pengrajin
-      fetchArtisanProducts(account);
+      // Refresh riwayat karya pengrajin secara langsung menggunakan alamat dompet penandatangan
+      await fetchArtisanProducts(signerAddress);
 
       // Reset form
       setFormData({
@@ -243,11 +310,11 @@ export default function ArtisanPage() {
       });
     } catch (err) {
       console.error("Registrasi gagal:", err);
-      let message = err.message || "Gagal mengirim transaksi ke blockchain.";
-      if (err.code === "ACTION_REJECTED" || err.message.includes("user rejected")) {
-        message = "Transaksi dibatalkan oleh pengguna di MetaMask.";
+      const parsed = parseWeb3Error(err);
+      if (parsed.type === "NONCE_MISMATCH") {
+        setNonceTroubleshoot(parsed);
       }
-      setErrorMsg(message);
+      setErrorMsg(parsed.solution ? `${parsed.message} ${parsed.solution}` : parsed.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -344,6 +411,65 @@ export default function ArtisanPage() {
           </button>
         )}
       </div>
+
+      {/* Alert Jika Smart Contract Belum Ter-deploy di Node */}
+      {!isContractActive && (
+        <div className="p-4 bg-rose-50 rounded-2xl border-2 border-rose-300 text-rose-900 shadow-sm animate-fadeIn">
+          <div className="flex items-start space-x-3">
+            <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0 mt-0.5" />
+            <div className="text-xs">
+              <span className="font-bold text-sm block mb-1">
+                ⚠️ Smart Contract Belum Ter-deploy di Node Hardhat
+              </span>
+              <p className="text-gray-700 leading-relaxed mb-2">
+                Node Hardhat baru saja di-restart sehingga seluruh smart contract harus di-deploy ulang ke blockchain. Silakan buka terminal kedua dan jalankan:
+              </p>
+              <div className="font-mono bg-white px-3 py-1.5 rounded-lg border border-rose-200 text-rose-950 font-bold inline-block">
+                npm run deploy:local
+              </div>
+              <p className="text-[11px] text-gray-500 mt-2">
+                Setelah skrip deploy selesai, klik tombol Segarkan di halaman ini.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Alert Solusi Nonce Mismatch */}
+      {nonceTroubleshoot && (
+        <div className="p-5 bg-amber-50 rounded-2xl border-2 border-amber-300 text-amber-900 shadow-md animate-fadeIn">
+          <div className="flex items-start justify-between">
+            <div className="flex items-start space-x-3">
+              <AlertTriangle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-0.5" />
+              <div>
+                <h4 className="font-bold text-sm text-amber-900">
+                  {nonceTroubleshoot.title}
+                </h4>
+                <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                  {nonceTroubleshoot.message}
+                </p>
+                <div className="mt-3 p-3.5 bg-white/90 rounded-xl border border-amber-200 text-xs">
+                  <span className="font-bold text-batik-900 block mb-1.5">
+                    📌 Cara Mengatasi Nonce Mismatch di MetaMask (1 Menit):
+                  </span>
+                  <ol className="list-decimal list-inside space-y-1 text-gray-700 leading-relaxed">
+                    <li>Buka ekstensi <b>MetaMask</b> di peramban Anda.</li>
+                    <li>Klik menu Akun / Pengaturan (Settings) &rarr; pilih <b>Lanjutan (Advanced)</b>.</li>
+                    <li>Klik tombol <b>"Bersihkan data tab aktivitas"</b> (*Clear activity tab data* / *Reset Account*).</li>
+                    <li>Kembali ke halaman ini dan klik tombol <b>"Daftarkan Karya Batik"</b> lagi. Transaksi dijamin langsung berhasil!</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+            <button
+              onClick={() => setNonceTroubleshoot(null)}
+              className="text-amber-600 hover:text-amber-900 p-1"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* HASIL REGISTRASI & KARTU QR CODE */}
       {newlyRegisteredProduct && (
@@ -660,7 +786,7 @@ export default function ArtisanPage() {
 
       {/* DAFTAR KARYA BATIK MILIK SANGGAR INI */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-batik-900">
               Karya yang Anda Daftarkan
@@ -669,34 +795,69 @@ export default function ArtisanPage() {
               Riwayat registrasi batik dari wallet Anda ({account ? formatAddress(account) : "Belum terhubung"})
             </p>
           </div>
-          {account && (
+
+          <div className="flex items-center space-x-2">
+            {/* Filter Tabs */}
+            <div className="inline-flex p-1 bg-gray-100 rounded-xl text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setActiveTab("my")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  activeTab === "my"
+                    ? "bg-white text-batik-900 shadow-xs"
+                    : "text-gray-500 hover:text-batik-900"
+                }`}
+              >
+                Dompet Saya ({myProducts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("all")}
+                className={`px-3 py-1.5 rounded-lg transition-all ${
+                  activeTab === "all"
+                    ? "bg-white text-batik-900 shadow-xs"
+                    : "text-gray-500 hover:text-batik-900"
+                }`}
+              >
+                Semua Terdaftar ({allRegisteredProducts.length})
+              </button>
+            </div>
+
             <button
               onClick={() => fetchArtisanProducts(account)}
-              className="text-xs text-batik-700 hover:text-batik-900 flex items-center space-x-1"
+              className="p-2 text-batik-700 hover:text-batik-900 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 transition-colors"
+              title="Segarkan Data"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Segarkan</span>
             </button>
-          )}
+          </div>
         </div>
 
         {isLoadingProducts ? (
           <div className="p-8 text-center text-xs text-gray-500 bg-white rounded-2xl border border-gray-200">
             <RefreshCw className="w-5 h-5 text-batik-gold animate-spin mx-auto mb-2" />
-            <span>Memuat riwayat karya...</span>
+            <span>Memuat riwayat karya dari blockchain...</span>
           </div>
-        ) : myProducts.length > 0 ? (
+        ) : (activeTab === "my" ? myProducts : allRegisteredProducts).length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {myProducts.map((p) => {
+            {(activeTab === "my" ? myProducts : allRegisteredProducts).map((p) => {
               const id = p.productId.toString();
+              const isMine = account && p.artisanAddress && p.artisanAddress.toLowerCase() === account.toLowerCase();
               return (
                 <div
                   key={id}
-                  className="p-5 bg-white rounded-2xl border border-batik-200 shadow-xs flex flex-col justify-between"
+                  className="p-5 bg-white rounded-2xl border border-batik-200 shadow-xs flex flex-col justify-between hover:border-batik-gold/60 transition-colors"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-mono font-bold text-gray-400">#{id}</span>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="text-xs font-mono font-bold text-batik-900">#{id}</span>
+                        {isMine && (
+                          <span className="text-[10px] bg-batik-gold/15 text-batik-900 font-bold px-1.5 py-0.5 rounded">
+                            Milik Anda
+                          </span>
+                        )}
+                      </div>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                           p.isVerified
@@ -709,10 +870,12 @@ export default function ArtisanPage() {
                     </div>
 
                     <h3 className="font-bold text-batik-900 text-sm">{p.motifName}</h3>
-                    <p className="text-xs text-gray-500 mt-0.5">{p.craftType} • {p.material}</p>
-                    <p className="text-[11px] text-gray-400 mt-2 font-mono">
-                      Waktu: {formatTimestamp(p.timestamp)}
-                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5 font-medium">{p.artisanName}</p>
+                    <p className="text-[11px] text-gray-500 mt-0.5">{p.craftType} • {p.material}</p>
+                    <div className="mt-2 pt-2 border-t border-gray-100 text-[10px] text-gray-400 font-mono space-y-0.5">
+                      <div>Alamat: {formatAddress(p.artisanAddress)}</div>
+                      <div>Waktu: {formatTimestamp(p.timestamp)}</div>
+                    </div>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
@@ -732,9 +895,22 @@ export default function ArtisanPage() {
           </div>
         ) : (
           <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-gray-300 text-xs text-gray-500">
-            {account
-              ? "Belum ada batik yang didaftarkan dengan akun wallet ini. Gunakan formulir di atas untuk mendaftarkan karya perdana Anda!"
-              : "Hubungkan dompet Web3 MetaMask untuk melihat karya batik yang pernah Anda daftarkan."}
+            {activeTab === "my" ? (
+              account ? (
+                <div>
+                  <p className="font-medium text-gray-700 mb-1">
+                    Belum ada batik yang didaftarkan dengan alamat wallet ini ({formatAddress(account)}).
+                  </p>
+                  <p className="text-gray-400">
+                    Gunakan formulir di atas untuk mendaftarkan karya baru, atau klik tab <b>"Semua Terdaftar"</b> di atas untuk melihat batik yang sudah ada di blockchain.
+                  </p>
+                </div>
+              ) : (
+                "Hubungkan dompet Web3 MetaMask untuk melihat karya batik yang pernah Anda daftarkan."
+              )
+            ) : (
+              "Belum ada karya batik yang terdaftar di blockchain lokal ini. Daftarkan karya perdana Anda menggunakan formulir di atas!"
+            )}
           </div>
         )}
       </section>

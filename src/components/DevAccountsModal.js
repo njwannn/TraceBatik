@@ -130,8 +130,13 @@ export default function DevAccountsModal({ isOpen, onClose }) {
             ))}
           </div>
 
-          <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-lg border border-gray-200">
-            💡 <span className="font-semibold text-gray-700">Cara Import ke MetaMask:</span> Buka MetaMask &rarr; Klik menu Akun &rarr; Pilih "Add account or hardware wallet" &rarr; Pilih "Import account" &rarr; Tempelkan Private Key di atas.
+          <div className="text-xs text-gray-500 bg-gray-50 p-3 rounded-lg border border-gray-200 space-y-1.5">
+            <div>
+              💡 <span className="font-semibold text-gray-700">Cara Import ke MetaMask:</span> Buka MetaMask &rarr; Klik menu Akun &rarr; Pilih "Add account or hardware wallet" &rarr; Pilih "Import account" &rarr; Tempelkan Private Key di atas.
+            </div>
+            <div className="pt-1.5 border-t border-gray-200 text-amber-800">
+              ⚡ <span className="font-semibold">Tips Mengatasi Error "Nonce too high" saat Node di-restart:</span> Buka MetaMask &rarr; Pengaturan (Settings) &rarr; Lanjutan (Advanced) &rarr; Klik <b>"Bersihkan data tab aktivitas" (Clear activity tab data / Reset Account)</b>.
+            </div>
           </div>
         </div>
 

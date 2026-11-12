@@ -154,6 +154,103 @@ export async function switchToHardhatNetwork() {
 }
 
 /**
+ * Memeriksa apakah smart contract telah ter-deploy pada node Hardhat lokal
+ */
+export async function isContractDeployed() {
+  try {
+    const provider = getReadOnlyProvider();
+    const code = await provider.getCode(CONTRACT_ADDRESS);
+    return Boolean(code && code !== "0x" && code !== "0x0");
+  } catch (err) {
+    console.warn("Gagal memeriksa deployment smart contract:", err);
+    return false;
+  }
+}
+
+/**
+ * Helper untuk parsing error Web3 / MetaMask secara ramah pengguna (termasuk kendala Nonce)
+ */
+export function parseWeb3Error(err) {
+  if (!err) return { type: "UNKNOWN", title: "Kesalahan", message: "Terjadi kesalahan tidak diketahui." };
+
+  const rawMsg = err.message || "";
+  const nestedMsg = err.data?.message || err.error?.message || "";
+  const combined = (rawMsg + " " + nestedMsg + " " + (err.shortMessage || "")).toLowerCase();
+
+  // 1. User Rejected
+  if (err.code === "ACTION_REJECTED" || combined.includes("user rejected") || combined.includes("user denied")) {
+    return {
+      type: "REJECTED",
+      title: "Transaksi Dibatalkan",
+      message: "Anda membatalkan konfirmasi transaksi pada jendela pop-up MetaMask.",
+    };
+  }
+
+  // 2. Nonce Mismatch (Hardhat node di-restart sementara MetaMask menyimpan nonce lama)
+  if (
+    combined.includes("nonce too high") ||
+    combined.includes("nonce too low") ||
+    combined.includes("expected nonce") ||
+    combined.includes("nonce expired") ||
+    err.code === "NONCE_EXPIRED" ||
+    combined.includes("replacement transaction underpriced")
+  ) {
+    return {
+      type: "NONCE_MISMATCH",
+      title: "Ketidaksinkronan Nonce MetaMask Terdeteksi",
+      message:
+        "Node blockchain Hardhat baru saja di-restart, sehingga penghitung transaksi di node kembali ke 0. Namun MetaMask masih mengingat nomor transaksi sebelumnya (Nonce mismatch).",
+      solution:
+        "Buka MetaMask → Klik menu Akun / Pengaturan (Settings) → Lanjutan (Advanced) → Klik 'Bersihkan data tab aktivitas' (Clear activity and nonce data / Reset Account) → Coba kirim transaksi kembali.",
+    };
+  }
+
+  // 3. Saldo ETH Kurang
+  if (combined.includes("insufficient funds")) {
+    return {
+      type: "INSUFFICIENT_FUNDS",
+      title: "Saldo ETH Tidak Cukup",
+      message: "Saldo akun pengujian tidak mencukupi untuk membayar biaya gas fee.",
+      solution: "Gunakan salah satu dari 20 akun bawaan Hardhat yang memiliki saldo 10.000 ETH.",
+    };
+  }
+
+  // 4. Hak Akses Kontrak
+  if (combined.includes("hanya pemilik kontrak") || combined.includes("onlyowner")) {
+    return {
+      type: "UNAUTHORIZED",
+      title: "Akses Ditolak (Owner Saja)",
+      message: "Hanya akun pemilik/deployer kontrak yang memiliki hak akses ini.",
+    };
+  }
+
+  if (combined.includes("hanya verifikator") || combined.includes("onlyverifier")) {
+    return {
+      type: "UNAUTHORIZED",
+      title: "Akses Verifikator Diperlukan",
+      message: "Alamat wallet Anda belum terdaftar sebagai Verifikator Berwenang.",
+      solution: "Gunakan Akun #0 (Deployer/Verifikator) untuk menandatangani verifikasi.",
+    };
+  }
+
+  // 5. Kontrak Belum Ter-deploy (BAD_DATA / 0x)
+  if (combined.includes("could not decode result data") || combined.includes("bad_data")) {
+    return {
+      type: "CONTRACT_NOT_DEPLOYED",
+      title: "Smart Contract Belum Aktif di Node",
+      message: "Node Hardhat sedang berjalan tetapi Smart Contract belum di-deploy pada sesi ini.",
+      solution: "Jalankan 'npm run deploy:local' di terminal kedua Anda.",
+    };
+  }
+
+  return {
+    type: "UNKNOWN",
+    title: "Gagal Mengirim Transaksi",
+    message: err.shortMessage || err.message || "Gagal memproses transaksi blockchain.",
+  };
+}
+
+/**
  * Format alamat wallet (0x1234...5678)
  */
 export function formatAddress(address) {
