@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import confetti from "canvas-confetti";
 import { ethers } from "ethers";
+import QRLabelModal from "../../components/QRLabelModal";
 import {
   getSignerContract,
   getReadOnlyContract,
@@ -36,6 +37,7 @@ import {
   MapPin,
   Tag,
   AlertCircle,
+  QrCode,
 } from "lucide-react";
 
 export default function VerifierPage() {
@@ -67,6 +69,7 @@ export default function VerifierPage() {
   const [txSuccess, setTxSuccess] = useState("");
   const [txError, setTxError] = useState("");
   const [copiedKey, setCopiedKey] = useState("");
+  const [qrProduct, setQrProduct] = useState(null);
 
   // Indikator Pengetahuan Lokal
   const localKnowledgeCriteria = [
@@ -563,19 +566,29 @@ export default function VerifierPage() {
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
+                    <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-mono text-gray-400">
                         Sah: {formatTimestamp(p.verificationTimestamp)}
                       </span>
-                      <a
-                        href={`/?id=${id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-batik-gold hover:text-batik-700 flex items-center space-x-1"
-                      >
-                        <span>Sertifikat Publik</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
+                      <div className="flex items-center space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => setQrProduct(p)}
+                          className="inline-flex items-center space-x-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-colors shadow-xs"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Label QR</span>
+                        </button>
+                        <a
+                          href={`/?id=${id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold text-batik-gold hover:text-batik-700 flex items-center space-x-1"
+                        >
+                          <span>Sertifikat Publik</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
                     </div>
                   </div>
                 );
@@ -779,6 +792,13 @@ export default function VerifierPage() {
           </div>
         </div>
       )}
+
+      {/* MODAL LABEL QR CODE PRODUK TERVERIFIKASI */}
+      <QRLabelModal
+        isOpen={Boolean(qrProduct)}
+        onClose={() => setQrProduct(null)}
+        product={qrProduct}
+      />
     </div>
   );
 }

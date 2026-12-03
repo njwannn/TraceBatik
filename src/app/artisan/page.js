@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { ethers } from "ethers";
+import QRLabelModal from "../../components/QRLabelModal";
 import {
   getSignerContract,
   connectWallet,
@@ -54,6 +55,7 @@ export default function ArtisanPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [isContractActive, setIsContractActive] = useState(true);
   const [nonceTroubleshoot, setNonceTroubleshoot] = useState(null);
+  const [qrProduct, setQrProduct] = useState(null);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -366,7 +368,7 @@ export default function ArtisanPage() {
       downloadLink.click();
     };
 
-    img.src = `data:image/svg+xml;base64,${btoa(svgData)}`;
+    img.src = `data:image/svg+xml;base64,${window.btoa(unescape(encodeURIComponent(svgData)))}`;
   };
 
   const verificationUrl = newlyRegisteredProduct
@@ -878,7 +880,7 @@ export default function ArtisanPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between">
+                  <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
                     <a
                       href={`/?id=${id}`}
                       target="_blank"
@@ -888,6 +890,19 @@ export default function ArtisanPage() {
                       <span>Lihat Sertifikat</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
+
+                    <button
+                      type="button"
+                      onClick={() => setQrProduct(p)}
+                      className={`inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors shadow-xs ${
+                        p.isVerified
+                          ? "bg-emerald-600 hover:bg-emerald-500 text-white"
+                          : "bg-batik-100 hover:bg-batik-200 text-batik-900"
+                      }`}
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>{p.isVerified ? "QR Asli" : "Label QR"}</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -914,6 +929,13 @@ export default function ArtisanPage() {
           </div>
         )}
       </section>
+
+      {/* MODAL LABEL QR CODE PRODUK */}
+      <QRLabelModal
+        isOpen={Boolean(qrProduct)}
+        onClose={() => setQrProduct(null)}
+        product={qrProduct}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import "./globals.css";
 import Navbar from "../components/Navbar";
 import Footer from "../components/Footer";
+import ChatbotWidget from "../components/ChatbotWidget";
 
 export const metadata = {
   title: "TraceBatik - Sistem Verifikasi Keaslian Batik Nusantara Berbasis Blockchain & Pengetahuan Lokal",
@@ -15,6 +16,7 @@ export default function RootLayout({ children }) {
         <Navbar />
         <main className="flex-1">{children}</main>
         <Footer />
+        <ChatbotWidget />
       </body>
     </html>
   );

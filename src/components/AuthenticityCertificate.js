@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { formatAddress, formatTimestamp, CONTRACT_ADDRESS } from "../lib/web3";
+import QRLabelModal from "./QRLabelModal";
 import {
   ShieldCheck,
   Clock,
@@ -17,14 +19,18 @@ import {
   Printer,
   ChevronRight,
   ExternalLink,
+  QrCode,
 } from "lucide-react";
 
 export default function AuthenticityCertificate({ product }) {
   const [copiedText, setCopiedText] = useState("");
+  const [isQRModalOpen, setIsQRModalOpen] = useState(false);
 
   if (!product) return null;
 
   const isVerified = product.isVerified;
+  const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+  const verificationUrl = `${origin}/?id=${product.productId.toString()}`;
 
   const handleCopy = (text, id) => {
     navigator.clipboard.writeText(text);
@@ -117,7 +123,19 @@ export default function AuthenticityCertificate({ product }) {
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center space-x-2 self-end sm:self-center">
+        <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+          <button
+            onClick={() => setIsQRModalOpen(true)}
+            className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all shadow-sm ${
+              isVerified
+                ? "bg-emerald-500 hover:bg-emerald-400 text-white"
+                : "bg-white/15 hover:bg-white/25 text-white border border-white/20"
+            }`}
+            title="Tampilkan & Unduh Label QR Code"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>Label QR</span>
+          </button>
           <button
             onClick={handlePrint}
             className="flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all"
@@ -439,7 +457,60 @@ export default function AuthenticityCertificate({ product }) {
             </div>
           </div>
         </div>
+
+        {/* Kartu Label QR Resmi Produk */}
+        <div className="border border-batik-200 rounded-2xl p-6 bg-gradient-to-br from-batik-50 via-white to-emerald-50/40 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div className="space-y-2 text-center sm:text-left">
+            <span
+              className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                isVerified
+                  ? "bg-emerald-100 text-emerald-800"
+                  : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{isVerified ? "QR Verifikasi Resmi (Approved)" : "QR Identitas Produk (Pending)"}</span>
+            </span>
+            <h3 className="font-bold text-batik-900 text-base">
+              QR Code Verifikasi Customer
+            </h3>
+            <p className="text-xs text-gray-600 max-w-md leading-relaxed">
+              {isVerified
+                ? "Batik ini telah lolos kurasi dan disetujui. Pindai QR Code ini untuk memverifikasi langsung bahwa kain batik ini asli dan terdaftar di blockchain."
+                : "QR Code ini dapat dicetak, namun status sertifikat baru akan menunjukkan 'Terverifikasi Asli' setelah kurator menyetujuinya di dashboard /verifier."}
+            </p>
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setIsQRModalOpen(true)}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 bg-batik-900 hover:bg-batik-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all active:scale-95"
+              >
+                <QrCode className="w-4 h-4 text-batik-gold" />
+                <span>Perbesar & Unduh Label QR (PNG)</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            onClick={() => setIsQRModalOpen(true)}
+            className="p-3 bg-white rounded-2xl border-2 border-batik-gold/50 shadow-sm cursor-pointer hover:scale-105 transition-transform flex-shrink-0"
+            title="Klik untuk memperbesar & mengunduh QR"
+          >
+            <QRCodeSVG
+              value={verificationUrl}
+              size={120}
+              level="H"
+              includeMargin={true}
+            />
+          </div>
+        </div>
       </div>
+
+      <QRLabelModal
+        isOpen={isQRModalOpen}
+        onClose={() => setIsQRModalOpen(false)}
+        product={product}
+      />
     </div>
   );
 }

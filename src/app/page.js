@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { getReadOnlyContract } from "../lib/web3";
+import { getReadOnlyContract, isContractDeployed } from "../lib/web3";
 import QRScannerModal from "../components/QRScannerModal";
 import AuthenticityCertificate from "../components/AuthenticityCertificate";
 import {
@@ -62,8 +62,13 @@ function HomeContent() {
 
   // Mengambil spesifik produk berdasarkan ID
   const fetchProductById = async (id, showError = true) => {
-    if (!id || isNaN(Number(id)) || Number(id) <= 0) {
-      if (showError) setErrorMsg("Harap masukkan ID produk yang valid (contoh: 1, 2, 3).");
+    if (!id || isNaN(Number(id)) || Number(id) <= 0 || !Number.isInteger(Number(id))) {
+      if (showError) {
+        setProductData(null);
+        setErrorMsg(
+          "Kode QR atau ID produk tidak valid / tidak dikenali oleh sistem TraceBatik. Waspada terhadap kemungkinan label palsu."
+        );
+      }
       return;
     }
 
@@ -71,11 +76,22 @@ function HomeContent() {
     setErrorMsg("");
 
     try {
+      const deployed = await isContractDeployed();
+      if (!deployed) {
+        if (showError) {
+          setErrorMsg(
+            "Smart Contract belum aktif di node Hardhat lokal. Jalankan 'npm run node' dan 'npm run deploy:local'."
+          );
+        }
+        setProductData(null);
+        return;
+      }
+
       const contract = getReadOnlyContract();
       const product = await contract.getProduct(Number(id));
 
       if (!product || product.motifName === "") {
-        setErrorMsg(`Produk dengan ID #${id} tidak ditemukan di blockchain.`);
+        setErrorMsg(`Produk dengan ID #${id} tidak terdaftar di blockchain TraceBatik.`);
         setProductData(null);
       } else {
         setProductData(product);
@@ -84,7 +100,7 @@ function HomeContent() {
       console.error("Gagal membaca produk dari blockchain:", err);
       if (showError) {
         setErrorMsg(
-          `Produk #${id} belum ditemukan di blockchain. Pastikan node Hardhat aktif ('npm run node') dan kontrak sudah di-deploy ('npm run deploy:local').`
+          `Produk #${id} TIDAK TERDAFTAR di blockchain TraceBatik! Pastikan ID benar atau waspadai produk tiruan yang tidak terverifikasi.`
         );
       }
       setProductData(null);
